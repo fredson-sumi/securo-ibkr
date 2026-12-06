@@ -14,6 +14,12 @@ Each sync brings in:
 - **Trades**: the buys and sells behind each position, in the asset's transaction history. What you held before the first statement becomes one opening buy, priced at IBKR's cost basis.
 - **Closed positions**: an instrument you sold out keeps its trades and realized gain, and stays listed as sold in Securo. Needs the Trades section.
 
+![The IBKR connection on Securo's Accounts page, with one cash account per currency](docs/screenshots/accounts.png)
+
+![Synced IBKR positions on Securo's Assets page, with a sold position listed under Sold Assets](docs/screenshots/assets.png)
+
+Every name, id and amount in these screenshots is made up.
+
 Short positions (such as written options) get an asset and a value, but no trade history: Securo's ledger doesn't hold short positions.
 
 The first sync covers the last 365 days. Later syncs pick up from the last statement. IBKR finalizes Flex data once a day, so the newest day you'll see is yesterday.
@@ -45,11 +51,20 @@ This version needs a Securo that syncs plugins as banks ([securo-finance/securo#
 
 1. As the workspace owner, install **Interactive Brokers** from the plugin catalog.
 2. On **Accounts**, click **+ Connect Bank**, pick **IBKR Flex Query** under "From your plugins", and enter the **Flex Web Service token** and the **Activity Flex Query ID**.
+
+   ![IBKR Flex Query under From your plugins in Securo's connector list](docs/screenshots/connect-bank.png)
+
+   ![The Connect Interactive Brokers form, asking for the token and the query ID](docs/screenshots/connect-form.png)
+
 3. The first sync starts on its own. A large statement can take IBKR a few minutes to generate; if it isn't ready, the next sync collects it. **Sync now** under Bank Connections asks again.
 
 IBKR publishes each day's activity some hours after that day ends, so the plugin asks for a day from 06:00 UTC the next day. If IBKR is later than that, a sync brings in the days before it and reports nothing wrong; the newest day follows a few hours later.
 
-If the token stops working, use **Reconnect** under Bank Connections and enter a new one. Disconnecting removes the accounts and archives the assets, as for any connected bank.
+If the token stops working, the connection shows as **Expired**. Use **Reconnect** under Bank Connections and enter a new one.
+
+![An IBKR connection marked Expired, with the reconnect icon in orange](docs/screenshots/reconnect.png)
+
+Disconnecting removes the accounts and archives the assets, as for any connected bank.
 
 ## What it can reach
 
