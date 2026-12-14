@@ -4,7 +4,7 @@ A [Securo](https://github.com/securo-finance/securo) plugin that syncs your Inte
 
 It works like the banks Securo connects to itself: you connect it from **+ Connect Bank**, it shows under **Bank Connections**, and its records carry the synced badge. Securo writes them, matching each one by its IBKR id, so a sync never duplicates anything.
 
-**It needs Securo 0.20.0 or later**, the first release with provider plugins.
+**It needs Securo 0.26.0 or later**, the first release that tells plugins the workspace's timezone.
 
 Each sync brings in:
 
@@ -24,6 +24,8 @@ Short positions (such as written options) get an asset and a value, but no trade
 
 The first sync covers the last 365 days. Later syncs pick up from the last statement. IBKR finalizes Flex data once a day, so the newest day you'll see is yesterday.
 
+Trades are dated by the day they were made in your workspace's timezone, as Securo has it set, from the trade's Date/Time (without that field, IBKR's trade date, which for an overnight trade can be the next day). IBKR doesn't say which timezone its times are in; the plugin reads them as US Eastern, which is what US accounts show. IBKR shows Australian and Japanese accounts in their own timezone: for those, fill in **Statement timezone** on the connection (for example `Asia/Tokyo` or `Australia/Sydney`; check one trade's time in IBKR against the Flex statement if unsure). Cash activity keeps IBKR's date, since IBKR gives it no time of day. A record keeps the date it was first synced with: changing a timezone, or updating from an earlier version of this plugin, dates only what is synced afterwards.
+
 ## Set up IBKR
 
 1. In the IBKR Portal, go to **Performance & Reports → Flex Queries**.
@@ -39,7 +41,7 @@ The first sync covers the last 365 days. Later syncs pick up from the last state
 | Cash Report | Currency breakout | Currency, Ending Cash |
 | Statement of Funds | Base Currency Summary | Currency, Date, Amount (or Debit and Credit), Activity Description (or Activity Code), Transaction ID, Trade ID, Symbol, Balance |
 | Open Positions | **Summary** level of detail, not lots | Conid, Symbol, Description, Asset Class, Sub Category, Currency, Quantity, Multiplier, Mark Price, Position Value, Cost Basis Money, ISIN, Side, Open Date Time |
-| Trades (recommended) | Execution level | Conid, Symbol, Description, Asset Class, Sub Category, Currency, Trade ID, Trade Date, Quantity, TradePrice, Multiplier, Buy/Sell, Open/Close Indicator, Proceeds, Net Cash, IB Commission, IB Commission Currency, Taxes, Realized P/L |
+| Trades (recommended) | Execution level | Conid, Symbol, Description, Asset Class, Sub Category, Currency, Trade ID, Trade Date, Date/Time, Quantity, TradePrice, Multiplier, Buy/Sell, Open/Close Indicator, Proceeds, Net Cash, IB Commission, IB Commission Currency, Taxes, Realized P/L |
 
 4. Save the query and note its **Query ID**.
 
@@ -50,7 +52,7 @@ Your Securo instance needs plugins with code turned on (`PLUGINS_ENABLED=true` a
 This version needs a Securo that syncs plugins as banks ([securo-finance/securo#1461](https://github.com/securo-finance/securo/issues/1461)).
 
 1. As the workspace owner, install **Interactive Brokers** from the plugin catalog.
-2. On **Accounts**, click **+ Connect Bank**, pick **IBKR Flex Query** under "From your plugins", and enter the **Flex Web Service token** and the **Activity Flex Query ID**.
+2. On **Accounts**, click **+ Connect Bank**, pick **IBKR Flex Query** under "From your plugins", and enter the **Flex Web Service token** and the **Activity Flex Query ID**. Leave **Statement timezone** blank unless your account is Australian or Japanese (see the dates note above).
 
    ![IBKR Flex Query under From your plugins in Securo's connector list](docs/screenshots/connect-bank.png)
 

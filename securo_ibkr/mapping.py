@@ -7,7 +7,7 @@ external id, so the formats here never change (D7).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, tzinfo
 from decimal import Decimal
 from typing import Any
 
@@ -15,9 +15,11 @@ from securo_ibkr.flex import (
     ParsedReport,
     field_value,
     iso_currency,
+    local_day,
     parse_date,
     parse_decimal,
     statement_amount,
+    time_of_day,
 )
 
 
@@ -117,9 +119,17 @@ def cash_accounts(report: ParsedReport) -> list[CashAccount]:
 
 
 def cash_transactions(
-    report: ParsedReport, currency: str, since: date | None = None
+    report: ParsedReport,
+    currency: str,
+    since: date | None = None,
+    zone: tzinfo | None = None,
+    ibkr_zone: tzinfo | None = None,
 ) -> list[CashTransaction]:
-    """Non-trade Statement of Funds rows in `currency`, on or after `since`."""
+    """Non-trade Statement of Funds rows in `currency`, on or after `since` (IBKR's day).
+
+    Each is dated in `zone`, the workspace's timezone, when IBKR gives its
+    time, read in `ibkr_zone` (D27).
+    """
     currency = currency.upper()
     transactions: list[CashTransaction] = []
     seen: set[str] = set()
@@ -131,13 +141,11 @@ def cash_transactions(
         transaction_id = field_value(raw, "transactionID", "transactionId")
         if not transaction_id:
             continue  # starting/ending balance and aggregate rows
-        txn_date = parse_date(
-            field_value(raw, "date", "reportDate"),
-            field="Statement of Funds / Date",
-            required=True,
-        )
-        if txn_date is None or (since and txn_date < since):
+        stamp = field_value(raw, "date", "reportDate")
+        ibkr_date = parse_date(stamp, field="Statement of Funds / Date", required=True)
+        if ibkr_date is None or (since and ibkr_date < since):
             continue
+        txn_date = local_day(stamp, field="Statement of Funds / Date", zone=zone, ibkr_zone=ibkr_zone) or ibkr_date
         signed = statement_amount(raw)
         external_id = f"ibkr:{report.account_id}:{currency}:{transaction_id}"
         if external_id in seen:
@@ -163,7 +171,7 @@ def cash_transactions(
     return transactions
 
 
-def positions(report: ParsedReport) -> list[Position]:
+def positions(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo | None = None) -> list[Position]:
     """Open positions (Summary level), one per account/model/conid."""
     result: list[Position] = []
     for raw in report.positions:
@@ -198,8 +206,9 @@ def positions(report: ParsedReport) -> list[Position]:
                 quantity=quantity,
                 unit_price=mark_price,
                 purchase_price=cost_basis,
-                purchase_date=parse_date(
-                    field_value(raw, "openDateTime"), field="Open Positions / Open Date Time"
+                purchase_date=local_day(
+                    field_value(raw, "openDateTime"), field="Open Positions / Open Date Time",
+                    zone=zone, ibkr_zone=ibkr_zone,
                 ),
                 isin=field_value(raw, "isin"),
                 ticker=symbol[:32] if symbol else None,
@@ -237,13 +246,29 @@ def asset_type(row: dict[str, str]) -> str:
     return _ASSET_TYPES.get(category, "investment")
 
 
-def trade_from_execution(row: dict[str, str]) -> tuple[str, Trade] | None:
-    """Map a Trades/Trade execution row to (conid, trade)."""
+def trade_from_execution(
+    row: dict[str, str], zone: tzinfo | None = None, ibkr_zone: tzinfo | None = None
+) -> tuple[str, Trade] | None:
+    """Map a Trades/Trade execution row to (conid, trade).
+
+    With `zone`, the workspace's timezone, a trade is dated by the calendar
+    day there of its Date/Time, read in `ibkr_zone`. Trade Date is IBKR's
+    trading day, which can be the next day for an overnight fill, and it is
+    the date when Date/Time is missing or unreadable (D27).
+    """
     conid = field_value(row, "conid")
     trade_id = field_value(row, "tradeID", "tradeId", "transactionID", "transactionId")
-    trade_date = parse_date(
-        field_value(row, "tradeDate", "dateTime", "reportDate"), field="Trades / Trade Date"
-    )
+    stamp = field_value(row, "dateTime")
+    trade_date = None
+    if zone is not None and time_of_day(stamp) is not None:
+        try:
+            trade_date = local_day(stamp, field="Trades / Date/Time", zone=zone, ibkr_zone=ibkr_zone)
+        except ValueError:
+            trade_date = None  # Trade Date, as before Date/Time was read
+    if trade_date is None:
+        trade_date = parse_date(
+            field_value(row, "tradeDate", "dateTime", "reportDate"), field="Trades / Trade Date"
+        )
     quantity = parse_decimal(field_value(row, "quantity"), field="Trades / Quantity")
     price = parse_decimal(field_value(row, "tradePrice"), field="Trades / TradePrice")
     multiplier = parse_decimal(
@@ -287,7 +312,10 @@ def trade_from_execution(row: dict[str, str]) -> tuple[str, Trade] | None:
 
 
 def trade_from_statement_fund(
-    row: dict[str, str], multiplier: Decimal = Decimal("1")
+    row: dict[str, str],
+    multiplier: Decimal = Decimal("1"),
+    zone: tzinfo | None = None,
+    ibkr_zone: tzinfo | None = None,
 ) -> tuple[str, Trade] | None:
     """Map a Statement of Funds trade row to (conid or symbol, trade).
 
@@ -302,8 +330,9 @@ def trade_from_statement_fund(
     )
     price = parse_decimal(field_value(row, "tradePrice"), field="Statement of Funds / Trade Price")
     key = field_value(row, "conid") or field_value(row, "symbol")
-    trade_date = parse_date(
-        field_value(row, "tradeDate", "date", "reportDate"), field="Statement of Funds / Date"
+    trade_date = local_day(
+        field_value(row, "tradeDate", "date", "reportDate"), field="Statement of Funds / Date",
+        zone=zone, ibkr_zone=ibkr_zone,
     )
     if not trade_id or not quantity or not price or not key or trade_date is None:
         return None
@@ -335,7 +364,7 @@ def _multiplier(row: dict[str, str]) -> Decimal:
     return value if value and value > 0 else Decimal("1")
 
 
-def holdings(report: ParsedReport) -> list[Holding]:
+def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo | None = None) -> list[Holding]:
     """Every instrument worth an asset, with its executions in the report.
 
     Open positions come first. With a Trades section, instruments that were
@@ -345,7 +374,7 @@ def holdings(report: ParsedReport) -> list[Holding]:
     positions: they can't describe an instrument on their own.
     """
     result: list[Holding] = []
-    for position in positions(report):
+    for position in positions(report, zone, ibkr_zone):
         raw = position.metadata.get("raw_data") or {}
         result.append(
             Holding(
@@ -379,7 +408,7 @@ def holdings(report: ParsedReport) -> list[Holding]:
 
     if report.trades:
         for row in report.trades:
-            item = trade_from_execution(row)
+            item = trade_from_execution(row, zone, ibkr_zone)
             if item is None:
                 continue
             conid, trade = item
@@ -412,7 +441,7 @@ def holdings(report: ParsedReport) -> list[Holding]:
             holding = by_conid.get(key or "") or by_ticker.get(key or "")
             if holding is None:
                 continue
-            item = trade_from_statement_fund(row, holding.multiplier)
+            item = trade_from_statement_fund(row, holding.multiplier, zone, ibkr_zone)
             if item is not None:
                 attach(holding, row, item[1])
     for holding in result:

@@ -2,6 +2,10 @@
 
 - `context.secrets["token"]`: the Flex Web Service token
 - `context.config["query_id"]`: the Activity Flex Query id
+- `context.config["statement_timezone"]`: optional, the IANA name of the zone
+  the account's IBKR statements show times in; US Eastern when blank (D27)
+- `context.securo["timezone"]`: the IANA name of the workspace's timezone,
+  which dates what IBKR gives a time of day (D27)
 
 `sync` returns `{"state": ..., "data": ...}`. `data` holds the records for
 Securo to write as a connected bank (`payload`), or is null while IBKR is
@@ -22,8 +26,9 @@ it has written the records, so a sync that fails fetches the same days again.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from securo_ibkr import fetch as flex_fetch
 from securo_ibkr import payload
@@ -48,6 +53,43 @@ def _credentials(context: Any) -> tuple[str, str]:
     if not _QUERY_ID.fullmatch(query_id):
         raise NeedsAuth("The Activity Flex Query ID must contain only digits.", code="flex_query_invalid")
     return token, query_id
+
+
+def zone(context: Any) -> tzinfo | None:
+    """The workspace's timezone from Securo, or None when Securo names none this host knows.
+
+    Without one, every record keeps IBKR's own date (D27).
+    """
+    name = str((getattr(context, "securo", None) or {}).get("timezone") or "").strip()
+    if not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+#: What the statement timezone field takes for IBKR's usual zone (D27).
+_US_EASTERN = {"", "default", "us", "us eastern", "eastern", "et", "est", "edt"}
+
+
+def statement_zone(context: Any) -> tzinfo | None:
+    """The zone of the account's IBKR statement times: the connection's, or None for US Eastern.
+
+    A name this host doesn't know fails the sync for the person to fix: a
+    guessed zone would date every trade silently wrong.
+    """
+    name = str((context.config or {}).get("statement_timezone") or "").strip()
+    if name.lower() in _US_EASTERN:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise NeedsAuth(
+            "The IBKR statement timezone isn't one this server knows. Enter Asia/Tokyo for an "
+            "IBKR Japan account, Australia/Sydney for IBKR Australia, or US Eastern for any other.",
+            code="statement_timezone_invalid",
+        ) from None
 
 
 def report_window(state: dict[str, Any], today: date, now: datetime | None = None) -> tuple[date, date] | None:
@@ -125,6 +167,7 @@ class IbkrFlex:
 
     def sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
         token, query_id = _credentials(context)
+        statement = statement_zone(context)
         state = _from_older_version(dict(params.get("state") or {}))
         pending = flex_fetch.Pending.from_state(state.get("flex"))
         now = self._now()
@@ -158,7 +201,7 @@ class IbkrFlex:
             state["flex"] = outcome.pending.to_state()  # type: ignore[union-attr]
             return {"state": state, "data": None}
         state.pop("flex", None)
-        data = payload.build(outcome.report, start, end, state)
+        data = payload.build(outcome.report, start, end, state, zone(context), statement)
         state["last_report_end"] = end.isoformat()
         if (state.get("awaiting") or {}).get("day", "") <= state["last_report_end"]:
             state.pop("awaiting", None)

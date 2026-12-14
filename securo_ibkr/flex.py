@@ -15,18 +15,27 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, tzinfo
 from decimal import Decimal, InvalidOperation
 from typing import Any, NoReturn
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from securo_ibkr.errors import FlexNotAvailable, FlexPending, FlexTransient, NeedsAuth
 
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+#: The zone IBKR's Flex times of day are read in unless the connection names
+#: another (D27). IBKR doesn't say; US accounts show US Eastern.
+IBKR_ZONE = "America/New_York"
 
+# A Flex date, then the end of the value, a separator (IBKR's query editor
+# offers semicolon, space, comma or none) or, with no separator, the time.
 _DATE_PREFIX_RE = re.compile(
-    r"^(\d{8}|\d{4}-\d{2}-\d{2}|\d{4}/\d{2}/\d{2}|\d{2}/\d{2}/\d{4})(?:$|[ T;])"
+    r"^(\d{8}|\d{4}-\d{2}-\d{2}|\d{4}/\d{2}/\d{2}|\d{2}/\d{2}/\d{4})"
+    r"(?:$|[ T;,]|(?=\d{4}(?:\d{2})?$))"
 )
+# The time of day after the date: HHmmss, HH:mm:ss, HHmm or HH:mm.
+_TIME_RE = re.compile(r"^(\d{2}):?(\d{2})(?::?(\d{2}))?$")
 
 USER_ACTION_ERRORS = {
     "1010": "flex_query_invalid",
@@ -226,6 +235,44 @@ def parse_date(value: Any, *, field: str, required: bool = False) -> date | None
         except ValueError:
             continue
     raise ValueError(f"IBKR Flex field {field} is not a valid date")
+
+
+def time_of_day(value: Any) -> time | None:
+    """The time of day after a Flex date, or None when the value has none we can read."""
+    text = str(value or "").strip()
+    match = _DATE_PREFIX_RE.match(text)
+    if not match:
+        return None
+    clock = _TIME_RE.fullmatch(text[match.end():].strip())
+    if not clock:
+        return None
+    hour, minute, second = (int(part or 0) for part in clock.groups())
+    try:
+        return time(hour, minute, second)
+    except ValueError:
+        return None
+
+
+def local_day(
+    value: Any, *, field: str, zone: tzinfo | None, ibkr_zone: tzinfo | None = None, required: bool = False
+) -> date | None:
+    """The calendar day in `zone` (the workspace's) of a Flex date or date and time (D27).
+
+    A time of day is read in `ibkr_zone`, the zone of the account's
+    statements, US Eastern when not given. Without a time of day, or without
+    `zone`, the day is IBKR's own.
+    """
+    day = parse_date(value, field=field, required=required)
+    clock = time_of_day(value)
+    if day is None or clock is None or zone is None:
+        return day
+    if ibkr_zone is None:
+        try:
+            ibkr_zone = ZoneInfo(IBKR_ZONE)
+        except (ZoneInfoNotFoundError, ValueError):
+            return day  # a host without a zone database
+    # In the hour a clock goes back, the time is read as the first of the two (fold=0).
+    return datetime.combine(day, clock, tzinfo=ibkr_zone).astimezone(zone).date()
 
 
 def iso_currency(value: Any) -> str | None:

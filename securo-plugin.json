@@ -8,7 +8,7 @@
   "version": "0.3.2",
   "repository": "https://github.com/fredson-sumi/securo-ibkr",
   "license": "MIT",
-  "min_securo_version": "0.20.0",
+  "min_securo_version": "0.26.0",
   "runtime": { "entrypoint": "securo_ibkr.plugin:plugin" },
   "network": [
     {
@@ -38,7 +38,15 @@
         "auth": "credentials",
         "fields": [
           { "key": "token", "label": { "en": "Flex Web Service token", "pt-BR": "Token do Flex Web Service" }, "secret": true },
-          { "key": "query_id", "label": { "en": "Activity Flex Query ID", "pt-BR": "ID da Activity Flex Query" } }
+          { "key": "query_id", "label": { "en": "Activity Flex Query ID", "pt-BR": "ID da Activity Flex Query" } },
+          {
+            "key": "statement_timezone",
+            "label": {
+              "en": "Statement timezone: leave blank unless your account is with IBKR Japan (enter Asia/Tokyo) or IBKR Australia (enter Australia/Sydney)",
+              "pt-BR": "Fuso horário do extrato: deixe em branco, a menos que sua conta seja da IBKR Japão (digite Asia/Tokyo) ou da IBKR Austrália (digite Australia/Sydney)"
+            },
+            "required": false
+          }
         ],
         "sync_minutes": 60,
         "provides": ["accounts", "transactions", "holdings", "trades"]

@@ -18,7 +18,7 @@ twice changes nothing. The external-id formats never change for that reason (D7)
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date, timedelta, tzinfo
 from decimal import Decimal
 from typing import Any
 
@@ -43,13 +43,24 @@ def opening_id(holding: Holding) -> str:
     return f"opening:{holding.external_id}"
 
 
-def build(report: ParsedReport, start: date, end: date, state: dict[str, Any]) -> dict[str, Any]:
-    """The contract payload for one statement. Updates `state["openings"]` and `state["closed"]`."""
+def build(
+    report: ParsedReport,
+    start: date,
+    end: date,
+    state: dict[str, Any],
+    zone: tzinfo | None = None,
+    ibkr_zone: tzinfo | None = None,
+) -> dict[str, Any]:
+    """The contract payload for one statement. Updates `state["openings"]` and `state["closed"]`.
+
+    `zone` is the workspace's timezone, which dates what IBKR gives a time of
+    day; `ibkr_zone` is the zone that time is in (D27).
+    """
     first_statement = not state.get("last_report_end")
     openings: dict[str, Any] = state.setdefault("openings", {})
     closed: dict[str, Any] = state.setdefault("closed", {})
     records: dict[str, dict[str, Any]] = {}
-    for holding in holdings(report):
+    for holding in holdings(report, zone, ibkr_zone):
         record = _holding(holding, start, openings, first_statement)
         records[holding.external_id] = record
         if holding.position is None:
@@ -61,13 +72,16 @@ def build(report: ParsedReport, start: date, end: date, state: dict[str, Any]) -
         records.setdefault(external_id, record)
     return {
         "contract": CONTRACT,
-        "accounts": [_account(report, account.currency, account.external_id, account.name, account.balance)
+        "accounts": [_account(report, account.currency, account.external_id, account.name, account.balance, zone, ibkr_zone)
                      for account in cash_accounts(report)],
         "holdings": list(records.values()),
     }
 
 
-def _account(report: ParsedReport, currency: str, external_id: str, name: str, balance: Decimal) -> dict[str, Any]:
+def _account(
+    report: ParsedReport, currency: str, external_id: str, name: str, balance: Decimal,
+    zone: tzinfo | None, ibkr_zone: tzinfo | None,
+) -> dict[str, Any]:
     return {
         "external_id": external_id,
         "name": name,
@@ -90,7 +104,7 @@ def _account(report: ParsedReport, currency: str, external_id: str, name: str, b
                 "payee": t.payee[:200],
                 "raw_data": t.raw_data,
             }
-            for t in cash_transactions(report, currency)
+            for t in cash_transactions(report, currency, zone=zone, ibkr_zone=ibkr_zone)
         ],
     }
 
