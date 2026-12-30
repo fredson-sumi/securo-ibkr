@@ -30,7 +30,7 @@ Trades are dated by the day they were made in your workspace's timezone, as Secu
 
 A sync that works can still have something to tell you, so the plugin raises three notifications in Securo:
 
-- **Flex token about to expire**: from 14 days before your token expires. IBKR doesn't tell the plugin that date, so it needs the **Token expiry date** on the connection. If you connected before this field existed, edit the connection under the plugin and fill it in; the other fields can stay blank. Each new token needs its own date: leaving the field blank keeps the old token's. You are also told when the date looks wrong, because it was given for an earlier token or has passed while the token still works. Enter `none` to stop using a date.
+- **Flex token about to expire**: from 14 days before your token expires. IBKR doesn't tell the plugin that date, so it needs the **Token expiry date** on the connection. If you connected before this field existed, open the plugin's page in Securo, click **Edit** on the connection, and fill it in; the other fields can stay blank. Each new token needs its own date: leaving the field blank keeps the old token's. You are also told when the date looks wrong, because it was given for an earlier token or has passed while the token still works. Enter `none` to stop using a date.
 - **Flex Query to fix**: some trades couldn't sync properly because your Flex Query has no Trades section, lists trades without the Execution option, or leaves out a field they need. It says what to change. Once you fix the query, it goes away with the next trade that syncs, or right away if you connect another query. Days already synced aren't read again. To bring in trades they missed, you can disconnect and connect again, but that reads only the last 365 days, and disconnecting deletes the accounts with all their transactions, including older ones and your edits, unless you choose to keep them.
 - **Position changed without a trade**: the units of a position changed and no trade explains it, as with a split, a transfer between brokers or an option that expired. Securo shows the new units and value, but it only takes trades that add up to the position. So the average price and gain may be wrong, and later trades of that position may not show either. You hear about each statement's changes once, together, including those in the first 365 days. Short positions are left out.
 
@@ -59,16 +59,14 @@ Turn any of them off in Securo's notification preferences.
 
 ## Set up Securo
 
-Your Securo instance needs plugins with code turned on (`PLUGINS_ENABLED=true` and the `plugins` Compose profile). See [Securo's plugin docs](https://docs.usesecuro.com/docs/features/plugins).
-
-This version needs a Securo that syncs plugins as banks ([securo-finance/securo#1461](https://github.com/securo-finance/securo/issues/1461)).
+Your Securo instance needs to be 0.30.0 or later, with plugins with code turned on (`PLUGINS_ENABLED=true` and the `plugins` Compose profile). See [Securo's plugin docs](https://docs.usesecuro.com/docs/features/plugins).
 
 1. As the workspace owner, install **Interactive Brokers** from the plugin catalog.
 2. On **Accounts**, click **+ Connect Bank**, pick **IBKR Flex Query** under "From your plugins", and enter the **Flex Web Service token** and the **Activity Flex Query ID**. Fill in the **Token expiry date** (year-month-day, such as `2027-01-31`) to be notified 14 days before. Leave **Statement timezone** blank unless your account is Australian or Japanese (see the dates note above).
 
    ![IBKR Flex Query under From your plugins in Securo's connector list](docs/screenshots/connect-bank.png)
 
-   ![The Connect Interactive Brokers form, asking for the token and the query ID](docs/screenshots/connect-form.png)
+   ![The Connect Interactive Brokers form, asking for the token, its expiry date and the query ID](docs/screenshots/connect-form.png)
 
 3. The first sync starts on its own. A large statement can take IBKR a few minutes to generate; if it isn't ready, the next sync collects it. **Sync now** under Bank Connections asks again.
 
@@ -78,7 +76,7 @@ If the token stops working, the connection shows as **Expired**. Use **Reconnect
 
 ![An IBKR connection marked Expired, with the reconnect icon in orange](docs/screenshots/reconnect.png)
 
-Disconnecting removes the accounts and archives the assets, as for any connected bank.
+Disconnecting removes the accounts, unless you choose to keep them, and archives the assets, as for any connected bank.
 
 ## What it can reach
 
