@@ -8,7 +8,7 @@
   "version": "0.4.0",
   "repository": "https://github.com/fredson-sumi/securo-ibkr",
   "license": "MIT",
-  "min_securo_version": "0.26.0",
+  "min_securo_version": "0.30.0",
   "runtime": { "entrypoint": "securo_ibkr.plugin:plugin" },
   "network": [
     {
@@ -38,6 +38,14 @@
         "auth": "credentials",
         "fields": [
           { "key": "token", "label": { "en": "Flex Web Service token", "pt-BR": "Token do Flex Web Service" }, "secret": true },
+          {
+            "key": "token_expires",
+            "label": {
+              "en": "Token expiry date, as year-month-day (such as 2027-01-31), to be notified 14 days before",
+              "pt-BR": "Data de vencimento do token, como ano-mês-dia (por exemplo, 2027-01-31), para ser avisado 14 dias antes"
+            },
+            "required": false
+          },
           { "key": "query_id", "label": { "en": "Activity Flex Query ID", "pt-BR": "ID da Activity Flex Query" } },
           {
             "key": "statement_timezone",
@@ -50,6 +58,35 @@
         ],
         "sync_minutes": 60,
         "provides": ["accounts", "transactions", "holdings", "trades"]
+      }
+    ],
+    "notifications": [
+      {
+        "key": "token-expiring",
+        "name": { "en": "Flex token about to expire", "pt-BR": "Token do Flex perto de vencer" },
+        "description": {
+          "en": "In the 14 days before the token expiry date you gave in the connection, or when that date looks wrong.",
+          "pt-BR": "Nos 14 dias antes da data de vencimento do token que você informou na conexão, ou quando essa data parece errada."
+        },
+        "mode": "condition"
+      },
+      {
+        "key": "query-to-fix",
+        "name": { "en": "Flex Query to fix", "pt-BR": "Flex Query para corrigir" },
+        "description": {
+          "en": "While your Flex Query leaves out something trades need, so they don't sync.",
+          "pt-BR": "Enquanto faltar na sua Flex Query algo necessário para sincronizar as operações."
+        },
+        "mode": "condition"
+      },
+      {
+        "key": "position-changed",
+        "name": { "en": "Position changed without a trade", "pt-BR": "Posição alterada sem operação" },
+        "description": {
+          "en": "When a split, a transfer, an expired option or the like changes a position, so its average price and gain may be wrong and later trades may not show.",
+          "pt-BR": "Quando um desdobramento, uma transferência, uma opção vencida ou algo parecido muda uma posição, e o preço médio e o ganho podem ficar errados e novas operações podem não aparecer."
+        },
+        "mode": "event"
       }
     ]
   },

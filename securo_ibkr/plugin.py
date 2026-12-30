@@ -4,13 +4,17 @@
 - `context.config["query_id"]`: the Activity Flex Query id
 - `context.config["statement_timezone"]`: optional, the IANA name of the zone
   the account's IBKR statements show times in; US Eastern when blank (D27)
+- `context.config["token_expires"]`: optional, the day the token expires, to
+  notify the person before it does (D30)
 - `context.securo["timezone"]`: the IANA name of the workspace's timezone,
   which dates what IBKR gives a time of day (D27)
 
-`sync` returns `{"state": ..., "data": ...}`. `data` holds the records for
-Securo to write as a connected bank (`payload`), or is null while IBKR is
-still generating the statement. Securo keeps the returned `state` only once
-it has written the records, so a sync that fails fetches the same days again.
+`sync` returns `{"state": ..., "data": ..., "notifications": ...}`. `data`
+holds the records for Securo to write as a connected bank (`payload`), or is
+null while IBKR is still generating the statement. `notifications` is what the
+person should know about a sync that worked (`notices`, D28). Securo keeps
+the returned `state` only once it has written the records, so a sync that
+fails fetches the same days again.
 
 `params["state"]` is what the last sync returned (`{}` the first time):
 
@@ -22,6 +26,11 @@ it has written the records, so a sync that fails fetches the same days again.
   statement so Securo keeps showing them as sold
 - `awaiting`: the day IBKR said it hasn't published yet, and when it was
   asked, so it isn't asked for again right away
+- `held`: each position's units, multiplier and name at the last statement, to
+  notice one that changes without a trade (D28)
+- `token_expires`: the day the token expires, with a digest of the token it was
+  given for, and whether a token still worked after it (D30)
+- `query_to_fix`, `changed`: what the statements read so far have to tell (D28)
 """
 from __future__ import annotations
 
@@ -31,8 +40,9 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from securo_ibkr import fetch as flex_fetch
-from securo_ibkr import payload
+from securo_ibkr import notices, payload
 from securo_ibkr.errors import FlexNotAvailable, FlexPending, NeedsAuth
+from securo_ibkr.mapping import holdings
 
 _QUERY_ID = re.compile(r"^[0-9]{1,32}$")
 INITIAL_HISTORY_DAYS = 365
@@ -89,6 +99,24 @@ def statement_zone(context: Any) -> tzinfo | None:
             "The IBKR statement timezone isn't one this server knows. Enter Asia/Tokyo for an "
             "IBKR Japan account, Australia/Sydney for IBKR Australia, or US Eastern for any other.",
             code="statement_timezone_invalid",
+        ) from None
+
+
+def token_expiry(context: Any) -> date | None:
+    """The day the person says the token expires, or None when they gave none, or `none` (D30).
+
+    One that can't be read fails the sync for the person to fix: ignored, they
+    would count on a notification that never comes.
+    """
+    value = str((context.config or {}).get("token_expires") or "").strip()
+    if value.lower() in {"", "none"}:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise NeedsAuth(
+            "The token expiry date can't be read. Enter it as year-month-day, such as 2027-01-31, or none.",
+            code="token_expires_invalid",
         ) from None
 
 
@@ -166,9 +194,18 @@ class IbkrFlex:
         return flex_fetch.fetch(token=token, query_id=query_id, start=start, end=end, pending=pending, **kwargs)
 
     def sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
+        token, _ = _credentials(context)
+        expires = token_expiry(context)
+        result = self._sync(params, context)
+        # Data means IBKR just took the token.
+        notices.track_token(token, expires, self._today(), result["data"] is not None, result["state"])
+        return {**result, "notifications": notices.notifications(result["state"], self._today())}
+
+    def _sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
         token, query_id = _credentials(context)
         statement = statement_zone(context)
         state = _from_older_version(dict(params.get("state") or {}))
+        notices.track_query(query_id, state)
         pending = flex_fetch.Pending.from_state(state.get("flex"))
         now = self._now()
         window = report_window(state, self._today(), now)
@@ -201,7 +238,9 @@ class IbkrFlex:
             state["flex"] = outcome.pending.to_state()  # type: ignore[union-attr]
             return {"state": state, "data": None}
         state.pop("flex", None)
-        data = payload.build(outcome.report, start, end, state, zone(context), statement)
+        found = holdings(outcome.report, zone(context), statement, state.get("held") or ())
+        data = payload.build(outcome.report, start, end, state, zone(context), statement, found)
+        notices.track(outcome.report, found, start, end, self._today(), query_id, state)
         state["last_report_end"] = end.isoformat()
         if (state.get("awaiting") or {}).get("day", "") <= state["last_report_end"]:
             state.pop("awaiting", None)

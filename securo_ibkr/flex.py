@@ -75,6 +75,10 @@ class ParsedReport:
     positions: list[dict[str, str]]
     # Execution rows from the optional Trades section.
     trades: list[dict[str, str]] = field(default_factory=list)
+    # Whether the query has that section.
+    has_trades: bool = False
+    # That section's rows at another level of detail (orders, lots).
+    other_trade_rows: list[dict[str, str]] = field(default_factory=list)
     # First day the statement covers.
     from_date: date | None = None
 
@@ -323,6 +327,21 @@ _POSITION_FIELDS = {
     "Side": ("side",),
     "Open Date Time": ("openDateTime",),
 }
+# What `mapping.trade_from_execution` can't do without. Trades is optional, so a
+# missing one doesn't fail the sync: the person is notified (D28).
+_TRADE_FIELDS = {
+    "Conid": ("conid",),
+    "Currency": ("currency",),
+    "Trade ID": ("tradeID", "tradeId", "transactionID", "transactionId"),
+    "Trade Date": ("tradeDate", "dateTime", "reportDate"),
+    "Quantity": ("quantity",),
+    "TradePrice": ("tradePrice",),
+}
+
+
+def missing_trade_fields(rows: list[dict[str, str]]) -> list[str]:
+    """The fields no row of the Trades section has and a trade can't be read without."""
+    return [label for label, aliases in _TRADE_FIELDS.items() if not any(has_field(row, *aliases) for row in rows)]
 
 
 def parse_report(xml: str | bytes) -> ParsedReport:
@@ -468,12 +487,14 @@ def parse_report(xml: str | bytes) -> ParsedReport:
     # Trades is optional: without it, executions come from the trade rows of
     # Statement of Funds when those carry quantity and price.
     trades_section = _first(statement, "Trades")
-    trades = [
-        _attrs(row)
-        for row in (trades_section.iter() if trades_section is not None else ())
-        if local_name(row.tag) == "Trade"
-        and (field_value(_attrs(row), "levelOfDetail") or "EXECUTION").upper() == "EXECUTION"
-    ]
+    trades: list[dict[str, str]] = []
+    other_trade_rows: list[dict[str, str]] = []
+    for row in trades_section.iter() if trades_section is not None else ():
+        if row is trades_section:
+            continue
+        data = _attrs(row)
+        level = (field_value(data, "levelOfDetail") or "EXECUTION").upper()
+        (trades if local_name(row.tag) == "Trade" and level == "EXECUTION" else other_trade_rows).append(data)
 
     return ParsedReport(
         account_id=account_id,
@@ -484,5 +505,7 @@ def parse_report(xml: str | bytes) -> ParsedReport:
         statement_funds=statement_funds,
         positions=positions,
         trades=trades,
+        has_trades=trades_section is not None,
+        other_trade_rows=other_trade_rows,
         from_date=parse_date(field_value(statement_data, "fromDate"), field="Statement / From Date"),
     )

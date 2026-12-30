@@ -1,0 +1,18 @@
+{
+  "notifications": {
+    "tokenExpiring": {
+      "soon": "Seu token do Flex da IBKR vence em {{date}}, e a sincronização para nesse dia. Gere um novo token na IBKR, depois edite esta conexão e informe o token e a nova data de vencimento.",
+      "leftOver": "A data de vencimento do token nesta conexão, {{date}}, já estava lá com seu token anterior do Flex da IBKR. Se também for a do token atual, a sincronização para nesse dia. Se não, edite a conexão e informe a data certa.",
+      "outlived": "A data de vencimento do token nesta conexão, {{date}}, já passou, mas seu token do Flex da IBKR ainda funcionou. Edite a conexão e informe a data certa, ou você não será avisado antes de o token vencer."
+    },
+    "queryToFix": {
+      "section": "Sua Flex Query da IBKR não tem a seção Trades, então algumas operações não foram sincronizadas. Na IBKR, edite a query, adicione Trades com a opção Execution e salve.",
+      "level": "Sua Flex Query da IBKR lista as operações sem a opção Execution, então algumas não foram sincronizadas. Na IBKR, edite a query, marque Execution em Trades e salve. Este aviso some na sua próxima operação.",
+      "fields": "Faltam campos em Trades na sua Flex Query da IBKR, então algumas operações não sincronizam direito. Na IBKR, edite a query, marque estes em Trades e salve: {{fields}}. Este aviso some na próxima operação."
+    },
+    "positionChanged": {
+      "one": "Sua posição em {{names}} mudou na IBKR sem uma operação que este plugin possa sincronizar, como desdobramento, transferência ou opção vencida. No Securo, preço médio e ganho podem estar errados, e novas operações podem não aparecer.",
+      "several": "Posições mudaram na IBKR sem operação que este plugin possa sincronizar, como desdobramento, transferência ou opção vencida. No Securo, preço e ganho podem estar errados e novas operações podem não aparecer: {{names}}."
+    }
+  }
+}

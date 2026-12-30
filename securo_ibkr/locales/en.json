@@ -1,0 +1,18 @@
+{
+  "notifications": {
+    "tokenExpiring": {
+      "soon": "Your IBKR Flex token expires on {{date}}, and syncing stops then. Generate a new token in IBKR, then edit this connection and enter it with its new expiry date.",
+      "leftOver": "The token expiry date on this connection, {{date}}, was already there with your earlier IBKR Flex token. If it's also your current token's, syncing stops then. If not, edit the connection and enter the right date.",
+      "outlived": "The token expiry date on this connection, {{date}}, has passed, but your IBKR Flex token still worked. Edit the connection and enter the right date, or you won't be told before the token expires."
+    },
+    "queryToFix": {
+      "section": "Your IBKR Flex Query has no Trades section, so some of your trades didn't sync. In IBKR, edit the query, add Trades with the Execution option, and save it.",
+      "level": "Your IBKR Flex Query lists trades without the Execution option, so some didn't sync. In IBKR, edit the query, select Execution under Trades, and save it. This goes away with your next trade.",
+      "fields": "Your IBKR Flex Query lacks fields under Trades, so some trades can't sync properly. In IBKR, edit the query, select these under Trades, and save it: {{fields}}. This goes away with your next trade."
+    },
+    "positionChanged": {
+      "one": "Your {{names}} position changed at IBKR without a trade this plugin can sync, such as a split, a transfer or an expired option. In Securo its average price and gain may be wrong, and its later trades may not show.",
+      "several": "Some positions changed at IBKR without a trade this plugin can sync, such as a split, a transfer or an expired option. In Securo their price and gain may be wrong and later trades may not show: {{names}}."
+    }
+  }
+}

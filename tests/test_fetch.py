@@ -299,7 +299,7 @@ def test_sync_does_nothing_when_yesterday_is_already_imported():
     plugin = IbkrFlex(http=http, today=lambda: date(2026, 11, 16))
     state = {"last_report_end": "2026-11-15", "openings": {}}
     result = plugin.sync({"state": state}, _context())
-    assert result == {"state": state, "data": None}
+    assert result == {"state": state, "data": None, "notifications": []}
     assert http.calls == []
 
 
@@ -315,7 +315,7 @@ def test_a_state_from_0_1_starts_over_with_a_full_year():
     plugin = IbkrFlex(http=FakeIbkr(send_ok(), READY), today=lambda: date(2026, 11, 16),
                       fetch_kwargs={"sleep": clock.sleep, "clock": clock})
     result = plugin.sync({"state": old}, _context())
-    assert set(result["state"]) == {"openings", "closed", "last_report_end"}
+    assert set(result["state"]) == {"openings", "closed", "last_report_end", "held", "query_to_fix"}
     assert result["state"]["openings"]  # the year's first statement opened what was held
 
 

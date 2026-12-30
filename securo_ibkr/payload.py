@@ -50,17 +50,19 @@ def build(
     state: dict[str, Any],
     zone: tzinfo | None = None,
     ibkr_zone: tzinfo | None = None,
+    found: list[Holding] | None = None,
 ) -> dict[str, Any]:
     """The contract payload for one statement. Updates `state["openings"]` and `state["closed"]`.
 
     `zone` is the workspace's timezone, which dates what IBKR gives a time of
-    day; `ibkr_zone` is the zone that time is in (D27).
+    day; `ibkr_zone` is the zone that time is in (D27). `found` is the report's
+    `holdings`, when the caller has them already.
     """
     first_statement = not state.get("last_report_end")
     openings: dict[str, Any] = state.setdefault("openings", {})
     closed: dict[str, Any] = state.setdefault("closed", {})
     records: dict[str, dict[str, Any]] = {}
-    for holding in holdings(report, zone, ibkr_zone):
+    for holding in found if found is not None else holdings(report, zone, ibkr_zone):
         record = _holding(holding, start, openings, first_statement)
         records[holding.external_id] = record
         if holding.position is None:

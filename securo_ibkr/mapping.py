@@ -6,6 +6,8 @@ external id, so the formats here never change (D7).
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, tzinfo
 from decimal import Decimal
@@ -14,6 +16,7 @@ from typing import Any
 from securo_ibkr.flex import (
     ParsedReport,
     field_value,
+    has_field,
     iso_currency,
     local_day,
     parse_date,
@@ -359,19 +362,62 @@ def trade_from_statement_fund(
     )
 
 
+#: How IBKR writes a currency pair's symbol ("EUR.USD").
+_CURRENCY_PAIR = re.compile(r"[A-Z]{3}\.[A-Z]{3}")
+
+
+def is_conversion(row: dict[str, str]) -> bool:
+    """Whether a trade row is a currency conversion, which is no holding's trade.
+
+    Its asset class says so. When the query doesn't select that, its symbol or
+    its Statement of Funds activity code does.
+    """
+    category = field_value(row, "assetCategory", "assetClass")
+    if category:
+        return category.upper() == "CASH"
+    return (
+        (field_value(row, "activityCode") or "").upper() == "FOREX"
+        or _CURRENCY_PAIR.fullmatch((field_value(row, "symbol") or "").upper()) is not None
+    )
+
+
+def holding_id(report: ParsedReport, row: dict[str, str], conid: str, known: Iterable[str]) -> str | None:
+    """The external id of the holding a trade row belongs to, or None when it can't be told.
+
+    `known` are the ids of the positions of that conid, open now or at the last
+    statement. One instrument can be held in several of the account's models. A
+    row whose query doesn't select Model goes to the only one there is.
+    """
+    known = list(dict.fromkeys(known))
+    default = f"{report.account_id}:default:{conid}"
+    if not has_field(row, "model"):
+        if len(known) > 1:
+            return None
+        return known[0] if known else default
+    own = f"{report.account_id}:{field_value(row, 'model') or 'default'}:{conid}"
+    # Open Positions without Model puts every model's units in one position.
+    return default if own not in known and known == [default] else own
+
+
 def _multiplier(row: dict[str, str]) -> Decimal:
     value = parse_decimal(field_value(row, "multiplier"), field="Multiplier")
     return value if value and value > 0 else Decimal("1")
 
 
-def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo | None = None) -> list[Holding]:
+def holdings(
+    report: ParsedReport,
+    zone: tzinfo | None = None,
+    ibkr_zone: tzinfo | None = None,
+    held: Iterable[str] = (),
+) -> list[Holding]:
     """Every instrument worth an asset, with its executions in the report.
 
     Open positions come first. With a Trades section, instruments that were
     traded but are no longer held also become holdings (closed), so their
-    realized gains land in the ledger. Cash conversions (asset class CASH)
-    are not holdings. Statement of Funds trade rows only attach to open
-    positions: they can't describe an instrument on their own.
+    realized gains land in the ledger. Currency conversions are not holdings.
+    Statement of Funds trade rows only attach to open positions: they can't
+    describe an instrument on their own. `held` are the external ids of the
+    last statement's positions, which tell whose a sale of all of it was.
     """
     result: list[Holding] = []
     for position in positions(report, zone, ibkr_zone):
@@ -388,7 +434,11 @@ def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo
                 position=position,
             )
         )
-    by_conid = {h.conid: h for h in result}
+    by_id = {h.external_id: h for h in result}
+    known: dict[str, list[str]] = {}
+    for external_id in [*by_id, *held]:
+        if external_id.startswith(f"{report.account_id}:"):
+            known.setdefault(external_id.rsplit(":", 1)[1], []).append(external_id)
     by_ticker: dict[str, Holding | None] = {}
     for holding in result:
         if holding.ticker:
@@ -412,16 +462,17 @@ def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo
             if item is None:
                 continue
             conid, trade = item
-            holding = by_conid.get(conid)
+            external_id = holding_id(report, row, conid, known.get(conid, ()))
+            if external_id is None or is_conversion(row):
+                continue
+            holding = by_id.get(external_id)
             if holding is None:
-                category = (field_value(row, "assetCategory", "assetClass") or "").upper()
                 currency = iso_currency(field_value(row, "currency"))
-                if category == "CASH" or not currency:
+                if not currency:
                     continue
-                model = field_value(row, "model") or "default"
                 symbol = field_value(row, "symbol")
                 holding = Holding(
-                    external_id=f"{report.account_id}:{model}:{conid}",
+                    external_id=external_id,
                     conid=conid,
                     name=field_value(row, "description", "symbol") or f"IBKR position {conid}",
                     type=asset_type(row),
@@ -430,7 +481,7 @@ def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo
                     multiplier=_multiplier(row),
                     position=None,
                 )
-                by_conid[conid] = holding
+                by_id[external_id] = holding
                 result.append(holding)
             attach(holding, row, trade)
     else:
@@ -438,7 +489,8 @@ def holdings(report: ParsedReport, zone: tzinfo | None = None, ibkr_zone: tzinfo
             if not field_value(row, "tradeID", "tradeId"):
                 continue
             key = field_value(row, "conid") or field_value(row, "symbol")
-            holding = by_conid.get(key or "") or by_ticker.get(key or "")
+            external_id = holding_id(report, row, key, known[key]) if key in known else None
+            holding = by_id.get(external_id or "") or by_ticker.get(key or "")
             if holding is None:
                 continue
             item = trade_from_statement_fund(row, holding.multiplier, zone, ibkr_zone)
